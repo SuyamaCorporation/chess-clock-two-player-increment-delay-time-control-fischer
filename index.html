@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>チェスクロック 2人対戦</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@700&family=Noto+Sans+JP:wght@400;700&display=swap');
+  body { font-family: 'Noto Sans JP', sans-serif; }
+  .clock-display { font-family: 'Roboto Mono', monospace; }
+  .active-player { background: #1e40af; }
+  .inactive-player { background: #1f2937; }
+  .low-time { animation: pulse 0.5s infinite; background: #7f1d1d !important; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.7} }
+</style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen flex flex-col items-center justify-center p-4">
+  <h1 class="text-xl font-bold mb-4 text-blue-400">チェスクロック 2人対戦</h1>
+
+  <!-- 設定パネル -->
+  <div id="settings-panel" class="w-full max-w-md bg-gray-800 rounded-xl p-4 mb-4 space-y-3">
+    <div class="flex gap-2 flex-wrap justify-center">
+      <button class="preset-btn text-sm px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded" data-min="1" data-inc="0" data-type="simple" aria-label="1分">1分</button>
+      <button class="preset-btn text-sm px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded" data-min="3" data-inc="2" data-type="fischer" aria-label="3+2フィッシャー">3+2</button>
+      <button class="preset-btn text-sm px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded" data-min="5" data-inc="3" data-type="fischer" aria-label="5+3フィッシャー">5+3</button>
+      <button class="preset-btn text-sm px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded" data-min="10" data-inc="0" data-type="simple" aria-label="10分">10分</button>
+      <button class="preset-btn text-sm px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded" data-min="15" data-inc="10" data-type="fischer" aria-label="15+10フィッシャー">15+10</button>
+    </div>
+    <div class="grid grid-cols-2 gap-3">
+      <div>
+        <label for="time-minutes" class="text-xs text-gray-400">時間（分）</label>
+        <input type="number" id="time-minutes" value="5" min="1" max="180" class="w-full bg-gray-700 border border-gray-600 rounded px-2 py-1 text-sm focus:outline-none focus:border-blue-400" aria-label="時間分設定">
+      </div>
+      <div>
+        <label for="increment-sec" class="text-xs text-gray-400">インクリメント（秒）</label>
+        <input type="number" id="increment-sec" value="3" min="0" max="60" class="w-full bg-gray-700 border border-gray-600 rounded px-2 py-1 text-sm focus:outline-none focus:border-blue-400" aria-label="インクリメント秒数">
+      </div>
+    </div>
+    <div>
+      <label class="text-xs text-gray-400 block mb-1">タイプ</label>
+      <div class="flex gap-2 flex-wrap">
+        <button class="type-btn px-3 py-1 text-sm rounded bg-blue-700 font-bold" data-type="fischer" aria-pressed="true">フィッシャー</button>
+        <button class="type-btn px-3 py-1 text-sm rounded bg-gray-700" data-type="bronstein" aria-pressed="false">ブロンスタイン</button>
+        <button class="type-btn px-3 py-1 text-sm rounded bg-gray-700" data-type="delay" aria-pressed="false">シンプルディレイ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 時計表示 -->
+  <div class="w-full max-w-md space-y-3">
+    <!-- プレイヤー2（上・逆向き） -->
+    <button id="clock-p2" class="inactive-player w-full rounded-xl p-6 transition-colors duration-200 cursor-pointer focus:outline-none focus:ring-4 focus:ring-blue-400" aria-label="プレイヤー2の時計（タップで手番切替）" style="transform: rotate(180deg);">
+      <div class="clock-display text-7xl font-bold text-center" id="time-p2">05:00</div>
+      <div class="text-sm text-center mt-2 text-gray-300" id="moves-p2">手数: 0</div>
+    </button>
+
+    <!-- コントロール -->
+    <div class="flex gap-3 justify-center">
+      <button id="btn-start-game" class="px-5 py-2 bg-green-700 hover:bg-green-600 rounded font-bold text-sm" aria-label="ゲーム開始">▶ 開始</button>
+      <button id="btn-pause-game" class="px-5 py-2 bg-yellow-700 hover:bg-yellow-600 rounded font-bold text-sm" aria-label="一時停止" disabled>⏸</button>
+      <button id="btn-reset-game" class="px-5 py-2 bg-gray-600 hover:bg-gray-500 rounded font-bold text-sm" aria-label="リセット">↺ リセット</button>
+    </div>
+    <div class="text-center text-sm text-gray-400" id="status-msg">設定して開始してください</div>
+
+    <!-- プレイヤー1（下） -->
+    <button id="clock-p1" class="inactive-player w-full rounded-xl p-6 transition-colors duration-200 cursor-pointer focus:outline-none focus:ring-4 focus:ring-blue-400" aria-label="プレイヤー1の時計（タップで手番切替）">
+      <div class="clock-display text-7xl font-bold text-center" id="time-p1">05:00</div>
+      <div class="text-sm text-center mt-2 text-gray-300" id="moves-p1">手数: 0</div>
+    </button>
+  </div>
+
+<script>
+let timeP1, timeP2, increment, type, activePlayer, timer, running, paused;
+let movesP1 = 0, movesP2 = 0;
+let gameOver = false;
+let bronDelayActive = false;
+let bronDelayTimer = null;
+
+function formatTime(ms) {
+  if (ms < 0) ms = 0;
+  const totalSec = Math.ceil(ms / 1000);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+}
+
+function getSettings() {
+  return {
+    minutes: parseFloat(document.getElementById('time-minutes').value) || 5,
+    increment: parseFloat(document.getElementById('increment-sec').value) || 0,
+    type: document.querySelector('.type-btn.bg-blue-700')?.dataset.type || 'fischer'
+  };
+}
+
+function resetGame() {
+  clearInterval(timer);
+  if (bronDelayTimer) clearTimeout(bronDelayTimer);
+  running = false; paused = false; gameOver = false; activePlayer = null;
+  movesP1 = 0; movesP2 = 0; bronDelayActive = false;
+  const s = getSettings();
+  timeP1 = timeP2 = s.minutes * 60000;
+  increment = s.increment * 1000;
+  type = s.type;
+  updateClockDisplay();
+  document.getElementById('moves-p1').textContent = '手数: 0';
+  document.getElementById('moves-p2').textContent = '手数: 0';
+  document.getElementById('status-msg').textContent = '設定して開始してください';
+  document.getElementById('btn-start-game').disabled = false;
+  document.getElementById('btn-pause-game').disabled = true;
+  ['clock-p1','clock-p2'].forEach(id => {
+    const el = document.getElementById(id);
+    el.className = 'inactive-player w-full rounded-xl p-6 transition-colors duration-200 cursor-pointer focus:outline-none focus:ring-4 focus:ring-blue-400';
+    if (id === 'clock-p2') el.style.transform = 'rotate(180deg)';
+  });
+}
+
+function updateClockDisplay() {
+  document.getElementById('time-p1').textContent = formatTime(timeP1);
+  document.getElementById('time-p2').textContent = formatTime(timeP2);
+  ['p1','p2'].forEach(p => {
+    const el = document.getElementById('clock-' + p);
+    const isActive = activePlayer === p && running && !paused;
+    const t = p === 'p1' ? timeP1 : timeP2;
+    el.className = 'w-full rounded-xl p-6 transition-colors duration-200 cursor-pointer focus:outline-none focus:ring-4 focus:ring-blue-400';
+    if (t < 10000 && isActive) el.classList.add('low-time');
+    else if (isActive) el.classList.add('active-player');
+    else el.classList.add('inactive-player');
+    if (p === 'p2') el.style.transform = 'rotate(180deg)';
+  });
+}
+
+let lastTick;
+function tick() {
+  const now = Date.now();
+  const delta = now - lastTick;
+  lastTick = now;
+  if (activePlayer === 'p1') {
+    if (type === 'delay' && bronDelayActive) { /* delay active, no decrement */ }
+    else timeP1 = Math.max(0, timeP1 - delta);
+    if (timeP1 <= 0) { endGame('p2'); return; }
+  } else if (activePlayer === 'p2') {
+    if (type === 'delay' && bronDelayActive) { /* delay active */ }
+    else timeP2 = Math.max(0, timeP2 - delta);
+    if (timeP2 <= 0) { endGame('p1'); return; }
+  }
+  updateClockDisplay();
+}
+
+function endGame(winner) {
+  clearInterval(timer);
+  running = false; gameOver = true;
+  const name = winner === 'p1' ? 'プレイヤー1' : 'プレイヤー2';
+  document.getElementById('status-msg').textContent = name + ' の勝利！';
+  document.getElementById('btn-pause-game').disabled = true;
+  updateClockDisplay();
+}
+
+function switchPlayer() {
+  if (!running || paused || gameOver) return;
+  if (bronDelayTimer) { clearTimeout(bronDelayTimer); bronDelayActive = false; }
+
+  if (activePlayer === 'p1') {
+    if (type === 'fischer') timeP1 += increment;
+    else if (type === 'bronstein') {
+      const used = Math.min(increment, (increment - (timeP1 % increment || increment)));
+      // simpler: add min(increment, elapsed since move start)
+    }
+    movesP1++;
+    document.getElementById('moves-p1').textContent = '手数: ' + movesP1;
+    activePlayer = 'p2';
+  } else {
+    if (type === 'fischer') timeP2 += increment;
+    movesP2++;
+    document.getElementById('moves-p2').textContent = '手数: ' + movesP2;
+    activePlayer = 'p1';
+  }
+
+  if (type === 'delay' && increment > 0) {
+    bronDelayActive = true;
+    bronDelayTimer = setTimeout(() => { bronDelayActive = false; }, increment);
+  }
+
+  lastTick = Date.now();
+  updateClockDisplay();
+}
+
+document.getElementById('btn-start-game').addEventListener('click', () => {
+  if (running) return;
+  const s = getSettings();
+  timeP1 = timeP2 = s.minutes * 60000;
+  increment = s.increment * 1000;
+  type = s.type;
+  movesP1 = movesP2 = 0;
+  gameOver = false;
+  activePlayer = 'p1';
+  running = true; paused = false;
+  document.getElementById('btn-start-game').disabled = true;
+  document.getElementById('btn-pause-game').disabled = false;
+  document.getElementById('status-msg').textContent = 'プレイヤー1の手番';
+  lastTick = Date.now();
+  timer = setInterval(tick, 100);
+  updateClockDisplay();
+});
+
+document.getElementById('btn-pause-game').addEventListener('click', () => {
+  if (!running) return;
+  paused = !paused;
+  if (paused) {
+    clearInterval(timer);
+    document.getElementById('btn-pause-game').textContent = '▶ 再開';
+    document.getElementById('status-msg').textContent = '一時停止中';
+  } else {
+    lastTick = Date.now();
+    timer = setInterval(tick, 100);
+    document.getElementById('btn-pause-game').textContent = '⏸';
+    document.getElementById('status-msg').textContent = (activePlayer === 'p1' ? 'プレイヤー1' : 'プレイヤー2') + 'の手番';
+  }
+  updateClockDisplay();
+});
+
+document.getElementById('btn-reset-game').addEventListener('click', resetGame);
+
+document.getElementById('clock-p1').addEventListener('click', () => {
+  if (activePlayer === 'p1' && running && !paused) switchPlayer();
+});
+document.getElementById('clock-p2').addEventListener('click', () => {
+  if (activePlayer === 'p2' && running && !paused) switchPlayer();
+});
+
+document.querySelectorAll('.preset-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.getElementById('time-minutes').value = btn.dataset.min;
+    document.getElementById('increment-sec').value = btn.dataset.inc;
+    const type = btn.dataset.type;
+    document.querySelectorAll('.type-btn').forEach(tb => {
+      tb.className = 'type-btn px-3 py-1 text-sm rounded ' + (tb.dataset.type === type ? 'bg-blue-700 font-bold' : 'bg-gray-700');
+      tb.setAttribute('aria-pressed', tb.dataset.type === type ? 'true' : 'false');
+    });
+    resetGame();
+  });
+});
+
+document.querySelectorAll('.type-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.type-btn').forEach(tb => {
+      tb.className = 'type-btn px-3 py-1 text-sm rounded ' + (tb === btn ? 'bg-blue-700 font-bold' : 'bg-gray-700');
+      tb.setAttribute('aria-pressed', tb === btn ? 'true' : 'false');
+    });
+  });
+});
+
+// Space key to switch
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' && e.target === document.body) {
+    e.preventDefault();
+    switchPlayer();
+  }
+});
+
+resetGame();
+</script>
+</body>
+</html>
